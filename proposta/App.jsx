@@ -43,12 +43,14 @@ function applyDiscount(price, pct) {
 // ---------- Link Generator Component ----------
 function LinkGenerator() {
   const [pct, setPct] = useState(20);
+  const [progOnly, setProgOnly] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const url = useMemo(() => {
     const base = window.location.origin + window.location.pathname;
+    if (progOnly) return `${base}?prog=1`;
     return pct > 0 ? `${base}?d=${pct}` : base;
-  }, [pct]);
+  }, [pct, progOnly]);
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); } catch (_) {
@@ -63,25 +65,35 @@ function LinkGenerator() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <label style={{ fontSize: 11, fontFamily: "var(--font-ui)", color: "var(--fg-2)", whiteSpace: "nowrap" }}>
-          desconto base
-        </label>
+      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontFamily: "var(--font-ui)", color: "var(--fg-2)", cursor: "pointer" }}>
         <input
-          type="range" min={0} max={50} step={5} value={pct}
-          onChange={(e) => setPct(Number(e.target.value))}
-          style={{ flex: 1, accentColor: "var(--primary)" }}
+          type="checkbox"
+          checked={progOnly}
+          onChange={(e) => setProgOnly(e.target.checked)}
+          style={{ accentColor: "var(--primary)" }}
         />
-        <span style={{ fontSize: 13, fontFamily: "var(--font-display)", fontStyle: "italic", minWidth: 32, textAlign: "right" }}>
-          {pct}%
-        </span>
-      </div>
+        só progressivo (sem desconto fixo)
+      </label>
 
-      {pct > 0 && (
-        <div style={{ fontSize: 10, fontFamily: "var(--font-ui)", color: "var(--fg-3)", lineHeight: 1.5 }}>
-          progressivo: +5% c/ 2 serviços · +10% c/ 3+
+      {!progOnly && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <label style={{ fontSize: 11, fontFamily: "var(--font-ui)", color: "var(--fg-2)", whiteSpace: "nowrap" }}>
+            desconto base
+          </label>
+          <input
+            type="range" min={0} max={50} step={5} value={pct}
+            onChange={(e) => setPct(Number(e.target.value))}
+            style={{ flex: 1, accentColor: "var(--primary)" }}
+          />
+          <span style={{ fontSize: 13, fontFamily: "var(--font-display)", fontStyle: "italic", minWidth: 32, textAlign: "right" }}>
+            {pct}%
+          </span>
         </div>
       )}
+
+      <div style={{ fontSize: 10, fontFamily: "var(--font-ui)", color: "var(--fg-3)", lineHeight: 1.5 }}>
+        progressivo: +5% c/ 2 serviços · +10% c/ 3+
+      </div>
 
       <div style={{
         fontSize: 10, fontFamily: "var(--font-ui)", color: "var(--fg-3)",
@@ -110,11 +122,13 @@ function App() {
   const [cart, setCart] = useState([]); // {id, kind, name, price, qty}
   const [validationError, setValidationError] = useState("");
 
-  // Read base discount from URL param ?d=N
-  const baseDiscount = useMemo(() => {
+  // Read discount params from URL: ?d=N (base%) or ?prog=1 (only progressive)
+  const { baseDiscount, progEnabled } = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     const d = parseInt(params.get("d") || "0", 10);
-    return Math.max(0, Math.min(80, isNaN(d) ? 0 : d));
+    const base = Math.max(0, Math.min(80, isNaN(d) ? 0 : d));
+    const prog = params.get("prog") === "1";
+    return { baseDiscount: base, progEnabled: prog || base > 0 };
   }, []);
 
   // Number of distinct non-addon services in cart
@@ -128,8 +142,8 @@ function App() {
   }, [cart]);
 
   const progressiveDiscount = useMemo(
-    () => (baseDiscount > 0 ? getProgressiveDiscount(distinctServiceCount) : 0),
-    [baseDiscount, distinctServiceCount]
+    () => (progEnabled ? getProgressiveDiscount(distinctServiceCount) : 0),
+    [progEnabled, distinctServiceCount]
   );
 
   const effectiveDiscount = Math.min(baseDiscount + progressiveDiscount, 80);
@@ -234,16 +248,19 @@ function App() {
       </header>
 
       {/* Discount banner */}
-      {baseDiscount > 0 && (
+      {progEnabled && (
         <div className="discount-banner">
           <Star kind="6point" size={12} style={{ position: "static", display: "inline-block", verticalAlign: "middle" }} />
-          <span>proposta especial · <strong>{effectiveDiscount}% OFF</strong></span>
-          {progressiveDiscount > 0 && (
+          {effectiveDiscount > 0
+            ? <span>proposta especial · <strong>{effectiveDiscount}% OFF</strong></span>
+            : <span>desconto progressivo disponível</span>
+          }
+          {progressiveDiscount > 0 && baseDiscount > 0 && (
             <span className="discount-banner__prog">+{progressiveDiscount}% progressivo incluído</span>
           )}
           {nextTier && (
             <span className="discount-banner__hint">
-              adicione mais {nextTier.min - distinctServiceCount} serviço{nextTier.min - distinctServiceCount > 1 ? "s" : ""} → +{nextTier.extra}% extra
+              adicione mais {nextTier.min - distinctServiceCount} serviço{nextTier.min - distinctServiceCount > 1 ? "s" : ""} → +{nextTier.extra}% desconto
             </span>
           )}
         </div>
